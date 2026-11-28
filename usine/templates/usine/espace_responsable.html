@@ -1,0 +1,147 @@
+{% extends "usine/base_usine.html" %}
+
+{% block title %}Gestion des incidents{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Gestion des incidents de production</h1>
+</div>
+
+{% if incident_a_modifier and role == 'Responsable' %}
+<div class="card">
+    <h2>Modifier l'incident {{ incident_a_modifier.num_incident }}</h2>
+    <form method="post" class="form-grid">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="modifier_incident">
+        <input type="hidden" name="num_incident" value="{{ incident_a_modifier.num_incident }}">
+        <label>Lot : <input type="number" name="id_lot" list="liste_lots" value="{{ incident_a_modifier.id_lot }}" min="1" required></label>
+        <label>Description / Type :
+            <input type="text" name="raison_incident" list="liste_raisons" value="{{ incident_a_modifier.code_type.libelle }}" required>
+        </label>
+        <label>Temps d'arrêt (min) :
+            <input type="number" name="temps_arret_minutes" value="{{ arret_minutes_edit }}" min="0" required>
+        </label>
+        <button type="submit">Enregistrer la modification</button>
+        <a href="{% url 'espace_responsable' %}" class="btn-cancel">Annuler</a>
+    </form>
+</div>
+{% else %}
+<div class="card">
+    <h2>
+        {% if role == 'Employé' %}
+        Identifier un incident et le lot de production
+        {% else %}
+        Noter un incident de production
+        {% endif %}
+    </h2>
+    <form method="post" class="form-grid">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="incident">
+        <input type="text" name="num_incident" placeholder="N° / Identifiant incident (auto si vide)">
+        <input type="number" name="id_lot" list="liste_lots" placeholder="ID Lot de production (ex: 1)" min="1" required>
+        <input type="text" name="raison_incident" list="liste_raisons" placeholder="{% if role == 'Employé' %}Identifier l'incident (ex: Panne capteur){% else %}Décrire l'incident / Type (ex: Panne capteur){% endif %}" required>
+        {% if role == 'Responsable' %}
+        <input type="number" name="temps_arret_minutes" placeholder="Temps d'arrêt (minutes)" min="0" required>
+        {% else %}
+        <input type="hidden" name="temps_arret_minutes" value="0">
+        {% endif %}
+        <button type="submit">
+            {% if role == 'Employé' %}Identifier l'incident{% else %}Déclarer l'incident{% endif %}
+        </button>
+    </form>
+    <datalist id="liste_raisons">
+        {% for t in types_incident %}
+        <option value="{{ t.libelle }}">
+        {% endfor %}
+    </datalist>
+    <datalist id="liste_lots">
+        {% for l in lots %}
+        <option value="{{ l.id_lot }}">Ligne {{ l.num_ligne }} — {{ l.ref_produit }}</option>
+        {% endfor %}
+    </datalist>
+</div>
+{% endif %}
+
+{% if role == 'Responsable' %}
+<div class="card">
+    <h2>Maintenir du lot de production</h2>
+    <form method="post" class="form-grid">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="lot_production">
+        <input type="number" name="id_lot" placeholder="ID Lot (ex: 10)" min="1" required>
+        <input type="text" name="num_ligne" placeholder="Ligne (ex: L01)" value="L01" required>
+        <input type="text" name="ref_produit" placeholder="Réf produit (ex: STANDARD)" value="STANDARD" required>
+        <input type="text" name="designation_produit" placeholder="Désignation produit (optionnel)">
+        <button type="submit">Enregistrer / Maintenir le lot</button>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-top">
+        <h2>Incidents enregistrés</h2>
+        <input type="text" id="search-incidents" class="search-input" placeholder="Rechercher un incident..." onkeyup="filtrerTableau('search-incidents', 'table-incidents')">
+    </div>
+    <table id="table-incidents">
+        <thead>
+            <tr>
+                <th>N° Incident</th>
+                <th>Lot</th>
+                <th>Description / Type</th>
+                <th>Temps d'arrêt</th>
+                {% if role == 'Responsable' %}<th>Actions</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for i in incidents %}
+            <tr>
+                <td>{{ i.num_incident }}</td>
+                <td>{{ i.id_lot }}</td>
+                <td>{{ i.code_type.libelle }}</td>
+                <td>{{ i.temps_arret }}</td>
+                {% if role == 'Responsable' %}
+                <td class="actions-cell">
+                    <a class="btn-edit" href="?edit_incident={{ i.num_incident }}">Modifier</a>
+                    <form method="post" class="inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="supprimer_incident">
+                        <input type="hidden" name="num_incident" value="{{ i.num_incident }}">
+                        <button type="submit" class="btn-suppr" onclick="return confirm('Supprimer cet incident ?');">Supprimer</button>
+                    </form>
+                </td>
+                {% endif %}
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1"><td colspan="{% if role == 'Responsable' %}5{% else %}4{% endif %}">Aucun incident enregistré.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if lots %}
+<div class="card">
+    <div class="card-top">
+        <h2>Lots de production</h2>
+        <input type="text" id="search-lots" class="search-input" placeholder="Rechercher un lot..." onkeyup="filtrerTableau('search-lots', 'table-lots')">
+    </div>
+    <table id="table-lots">
+        <thead>
+            <tr>
+                <th>ID Lot</th>
+                <th>Ligne</th>
+                <th>Réf Produit</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for l in lots %}
+            <tr>
+                <td><strong>{{ l.id_lot }}</strong></td>
+                <td>{{ l.num_ligne }}</td>
+                <td>{{ l.ref_produit }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

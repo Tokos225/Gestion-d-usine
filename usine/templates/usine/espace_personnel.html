@@ -1,0 +1,46 @@
+{% extends 'usine/base_usine.html' %}
+
+{% block title %}Gestion du personnel — Gestion Usine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Gestion du personnel</h1>
+    <span class="kpi-pill">Effectif : {{ personnel|length }}</span>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Liste du personnel</h2>
+        <input
+            type="text"
+            id="filtrePersonnel"
+            class="search-input"
+            placeholder="Rechercher un membre du personnel..."
+            onkeyup="filtrerTableau('filtrePersonnel', 'tablePersonnel')"
+        >
+    </div>
+
+    <table id="tablePersonnel">
+        <thead>
+            <tr>
+                <th>Matricule / ID</th>
+                <th>Nom & Prénom</th>
+                <th>Poste / Affectation</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for agent in personnel %}
+            <tr>
+                <td>{{ agent.id }}</td>
+                <td>{{ agent.nom }}</td>
+                <td>{{ agent.poste|default:"-" }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="3">Aucun membre du personnel affiché pour le moment (module en attente d'intégration).</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

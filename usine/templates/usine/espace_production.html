@@ -1,0 +1,46 @@
+{% extends 'usine/base_usine.html' %}
+
+{% block title %}Gestion de la production — Gestion Usine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Gestion de la production</h1>
+    <span class="kpi-pill">Productions : {{ productions|length }}</span>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Suivi de production</h2>
+        <input
+            type="text"
+            id="filtreProduction"
+            class="search-input"
+            placeholder="Rechercher une production ou un lot..."
+            onkeyup="filtrerTableau('filtreProduction', 'tableProduction')"
+        >
+    </div>
+
+    <table id="tableProduction">
+        <thead>
+            <tr>
+                <th>Référence / Lot</th>
+                <th>Ligne / Atelier</th>
+                <th>État / Quantité</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for prod in productions %}
+            <tr>
+                <td>{{ prod.reference|default:prod.id }}</td>
+                <td>{{ prod.ligne|default:"-" }}</td>
+                <td>{{ prod.etat|default:"En cours" }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="3">Aucune donnée de production enregistrée pour le moment (module en attente d'intégration).</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,212 @@
+{% extends "usine/base_usine.html" %}
+
+{% block title %}Gestion de la maintenance{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Gestion de la maintenance</h1>
+    <span class="kpi-pill">Total pièces en stock : {{ total_pieces_stock }}</span>
+</div>
+
+{% if maint_a_modifier %}
+<div class="card">
+    <h2>Modifier la maintenance #{{ maint_a_modifier.id_maintenance }}</h2>
+    <form method="post" class="form-grid">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="modifier_maintenance">
+        <input type="hidden" name="id_maintenance" value="{{ maint_a_modifier.id_maintenance }}">
+        <input type="number" name="id_machine" value="{{ maint_a_modifier.id_machine }}" min="1" required>
+        <input type="datetime-local" name="date_heure_debut" value="{{ maint_a_modifier.date_heure_debut|date:'Y-m-d\TH:i' }}">
+        <input type="number" name="duree_minutes" value="{{ duree_minutes_edit }}" min="1" required>
+        <button type="submit">Enregistrer la modification</button>
+        <a href="{% url 'espace_maintenance' %}" class="btn-cancel">Annuler</a>
+    </form>
+</div>
+{% else %}
+<div class="card">
+    <h2>Enregistrer une intervention de maintenance</h2>
+    <form method="post" class="form-grid">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="maintenance">
+        <input type="number" name="id_machine" list="liste-machines" placeholder="ID Machine (ex: 1)" min="1" required>
+        {% if machines %}
+        <datalist id="liste-machines">
+            {% for mach in machines %}
+            <option value="{{ mach.id_machine }}">{{ mach.code_machine }} — {{ mach.designation }}</option>
+            {% endfor %}
+        </datalist>
+        {% endif %}
+        <input type="datetime-local" name="date_heure_debut" required>
+        <input type="number" name="duree_minutes" placeholder="Durée (minutes)" min="1" required>
+        <select name="ref_piece">
+            <option value="">-- Sélectionner une pièce (optionnel) --</option>
+            {% for p in pieces %}
+            <option value="{{ p.ref_piece }}">{{ p.ref_piece }} — {{ p.libelle }} (Stock : {{ p.qte_stock }})</option>
+            {% endfor %}
+        </select>
+        <input type="number" name="quantite_consommee" placeholder="Qté consommée" min="0" value="0">
+        <button type="submit">Enregistrer l'intervention</button>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-top">
+        <h2>Planning des interventions</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <button type="button" id="btn-filtre-planning" onclick="togglePlanning()">À venir / Planifiées</button>
+            <input type="text" id="search-planning" class="search-input" placeholder="Filtrer le planning..." onkeyup="filtrerTableau('search-planning', 'table-planning')">
+        </div>
+    </div>
+    <table id="table-planning">
+        <thead>
+            <tr>
+                <th>Intervention</th>
+                <th>Machine</th>
+                <th>Date & Heure prévues</th>
+                <th>Durée estimée</th>
+                <th>Statut</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% now "Y-m-d H:i" as maintenant %}
+            {% for m in maintenances %}
+            {% with date_str=m.date_heure_debut|date:"Y-m-d H:i" %}
+            <tr data-planifie="{% if date_str >= maintenant %}1{% else %}0{% endif %}">
+                <td><strong>#{{ m.id_maintenance }}</strong></td>
+                <td>{{ m.id_machine }}</td>
+                <td>{{ m.date_heure_debut }}</td>
+                <td>{{ m.duree }}</td>
+                <td>
+                    {% if date_str >= maintenant %}
+                    <span style="background: #fef3c7; color: #b45309; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;">Planifiée / À venir</span>
+                    {% else %}
+                    <span style="background: #dcfce7; color: var(--success); padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;">Passée</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endwith %}
+            {% empty %}
+            <tr data-no-filter="1"><td colspan="5">Aucune intervention planifiée.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Fiches d'intervention des pièces (Suivi Stocks & Maintenance)</h2>
+        <input type="text" id="search-fiches-pieces" class="search-input" placeholder="Rechercher une fiche pièce..." onkeyup="filtrerTableau('search-fiches-pieces', 'table-fiches-pieces')">
+    </div>
+    <table id="table-fiches-pieces">
+        <thead>
+            <tr>
+                <th>N° Intervention</th>
+                <th>Référence pièce</th>
+                <th>Désignation</th>
+                <th>Quantité consommée</th>
+                <th>Stock restant</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for c in consommations %}
+            <tr>
+                <td><strong>#{{ c.id_maintenance.id_maintenance }}</strong></td>
+                <td><strong>{{ c.ref_piece.ref_piece }}</strong></td>
+                <td>{{ c.ref_piece.libelle }}</td>
+                <td><strong>{{ c.quantite_consommee }}</strong></td>
+                <td>{{ c.ref_piece.qte_stock }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1"><td colspan="5">Aucune fiche de consommation de pièce déclarée.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>État des pièces en stock</h2>
+        <input type="text" id="search-pieces-maint" class="search-input" placeholder="Rechercher une pièce..." onkeyup="filtrerTableau('search-pieces-maint', 'table-pieces-maint')">
+    </div>
+    <table id="table-pieces-maint">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Désignation / Libellé</th>
+                <th>Quantité en stock</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in pieces %}
+            <tr>
+                <td><strong>{{ p.ref_piece }}</strong></td>
+                <td>{{ p.libelle }}</td>
+                <td>{{ p.qte_stock }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1"><td colspan="3">Aucune pièce enregistrée pour le moment.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Historique des interventions</h2>
+        <input type="text" id="search-maintenances" class="search-input" placeholder="Rechercher une intervention..." onkeyup="filtrerTableau('search-maintenances', 'table-maintenances')">
+    </div>
+    <table id="table-maintenances">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Machine</th>
+                <th>Début</th>
+                <th>Durée</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in maintenances %}
+            <tr>
+                <td>{{ m.id_maintenance }}</td>
+                <td>{{ m.id_machine }}</td>
+                <td>{{ m.date_heure_debut }}</td>
+                <td>{{ m.duree }}</td>
+                <td class="actions-cell">
+                    <a class="btn-edit" href="?edit_maint={{ m.id_maintenance }}">Modifier</a>
+                    <form method="post" class="inline-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="supprimer_maintenance">
+                        <input type="hidden" name="id_maintenance" value="{{ m.id_maintenance }}">
+                        <button type="submit" class="btn-suppr" onclick="return confirm('Supprimer cette maintenance ?');">Supprimer</button>
+                    </form>
+                </td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1"><td colspan="5">Aucune intervention enregistrée.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<script>
+    let filtrePlanningActif = false;
+    function togglePlanning() {
+        filtrePlanningActif = !filtrePlanningActif;
+        const btn = document.getElementById("btn-filtre-planning");
+        btn.style.background = filtrePlanningActif ? "var(--accent)" : "var(--primary)";
+        btn.style.color = filtrePlanningActif ? "#111827" : "#fff";
+
+        const rows = document.querySelectorAll("#table-planning tbody tr");
+        rows.forEach((tr) => {
+            if (tr.dataset.noFilter === "1") return;
+            if (!filtrePlanningActif) {
+                tr.style.display = "";
+            } else {
+                tr.style.display = tr.dataset.planifie === "1" ? "" : "none";
+            }
+        });
+    }
+</script>
+{% endblock %}
