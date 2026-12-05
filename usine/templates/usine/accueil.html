@@ -1,43 +1,145 @@
-{% extends "usine/base_usine.html" %}
+{% extends 'usine/base_usine.html' %}
 
-{% block title %}Tableau de bord - Gestion Usine{% endblock %}
+{% block title %}Tableau de bord — Gestion Usine{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <h1>Tableau de bord</h1>
-    {% if total_pieces_stock is not None %}
-    <span class="kpi-pill">Total pièces en stock : {{ total_pieces_stock }}</span>
-    {% endif %}
+    <span class="kpi-pill">Total pièces en stock : {{ total_stock }}</span>
 </div>
 
 <div class="kpi-grid">
     <div class="kpi-card accent">
+        <div class="kpi-label">Ateliers</div>
+        <div class="kpi-value">{{ nb_ateliers }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Personnel</div>
+        <div class="kpi-value">{{ nb_personnel }}</div>
+    </div>
+    <div class="kpi-card accent">
+        <div class="kpi-label">Ordres de production</div>
+        <div class="kpi-value">{{ nb_productions }}</div>
+    </div>
+    <div class="kpi-card">
         <div class="kpi-label">Pièces en stock</div>
-        <div class="kpi-value">
-            {% if total_pieces_stock is not None %}{{ total_pieces_stock }}{% elif pieces %}{{ pieces|length }}{% else %}—{% endif %}
-        </div>
+        <div class="kpi-value">{{ total_stock }}</div>
     </div>
     <div class="kpi-card">
         <div class="kpi-label">Achats enregistrés</div>
-        <div class="kpi-value">{% if achats %}{{ achats|length }}{% else %}0{% endif %}</div>
+        <div class="kpi-value">{{ nb_achats }}</div>
     </div>
-    <div class="kpi-card">
+    <div class="kpi-card accent">
         <div class="kpi-label">Incidents déclarés</div>
-        <div class="kpi-value">{% if incidents %}{{ incidents|length }}{% else %}0{% endif %}</div>
+        <div class="kpi-value">{{ nb_incidents }}</div>
     </div>
     <div class="kpi-card">
         <div class="kpi-label">Interventions maintenance</div>
-        <div class="kpi-value">{% if maintenances %}{{ maintenances|length }}{% else %}0{% endif %}</div>
+        <div class="kpi-value">{{ nb_maintenances }}</div>
     </div>
 </div>
 
-{% if achats %}
+<div class="card">
+    <div class="card-top">
+        <h2>Ateliers récents</h2>
+        <input type="text" id="filtreDashAteliers" class="search-input" placeholder="Filtrer les ateliers..." onkeyup="filtrerTableau('filtreDashAteliers', 'tableDashAteliers')">
+    </div>
+    <table id="tableDashAteliers">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Code</th>
+                <th>Nom</th>
+                <th>Statut</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for at in ateliers_recents %}
+            <tr>
+                <td>{{ at.id_atelier }}</td>
+                <td>{{ at.code_atelier }}</td>
+                <td>{{ at.nom_atelier }}</td>
+                <td>{{ at.statut }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="4">Aucun atelier enregistré.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Personnel récent</h2>
+        <input type="text" id="filtreDashPersonnel" class="search-input" placeholder="Filtrer le personnel..." onkeyup="filtrerTableau('filtreDashPersonnel', 'tableDashPersonnel')">
+    </div>
+    <table id="tableDashPersonnel">
+        <thead>
+            <tr>
+                <th>Matricule</th>
+                <th>Nom complet</th>
+                <th>Poste</th>
+                <th>Atelier</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in personnel_recents %}
+            <tr>
+                <td>{{ p.matricule }}</td>
+                <td>{{ p.nom_complet }}</td>
+                <td>{{ p.poste }}</td>
+                <td>{{ p.atelier }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="4">Aucun membre du personnel enregistré.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Production récente</h2>
+        <input type="text" id="filtreDashProduction" class="search-input" placeholder="Filtrer la production..." onkeyup="filtrerTableau('filtreDashProduction', 'tableDashProduction')">
+    </div>
+    <table id="tableDashProduction">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Référence lot</th>
+                <th>Atelier</th>
+                <th>Quantité prévue</th>
+                <th>État</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pr in productions_recents %}
+            <tr>
+                <td>{{ pr.id_production }}</td>
+                <td>{{ pr.reference_lot }}</td>
+                <td>{{ pr.atelier }}</td>
+                <td>{{ pr.quantite_prevue }}</td>
+                <td>{{ pr.etat }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="5">Aucun ordre de production enregistré.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
 <div class="card">
     <div class="card-top">
         <h2>Historique des achats</h2>
-        <input type="text" id="search-dash-achats" class="search-input" placeholder="Filtrer les achats..." onkeyup="filtrerTableau('search-dash-achats', 'table-dash-achats')">
+        <input type="text" id="filtreDashAchats" class="search-input" placeholder="Filtrer les achats..." onkeyup="filtrerTableau('filtreDashAchats', 'tableDashAchats')">
     </div>
-    <table id="table-dash-achats">
+    <table id="tableDashAchats">
         <thead>
             <tr>
                 <th>ID</th>
@@ -49,30 +151,30 @@
             </tr>
         </thead>
         <tbody>
-            {% for a in achats %}
+            {% for a in achats_recents %}
             <tr>
                 <td>{{ a.id_achat }}</td>
-                <td>{{ a.ref_piece.libelle }}</td>
-                <td>{{ a.code_fournisseur.raison_sociale }}</td>
-                <td>{{ a.quantite_achetee }}</td>
+                <td>{{ a.piece }}</td>
+                <td>{{ a.fournisseur }}</td>
+                <td>{{ a.quantite }}</td>
                 <td>{{ a.prix_achat }}</td>
                 <td>{{ a.date_achat }}</td>
             </tr>
             {% empty %}
-            <tr data-no-filter="1"><td colspan="6">Aucun achat enregistré.</td></tr>
+            <tr data-no-filter="1">
+                <td colspan="6">Aucun achat enregistré.</td>
+            </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
-{% endif %}
 
-{% if incidents %}
 <div class="card">
     <div class="card-top">
         <h2>Incidents enregistrés</h2>
-        <input type="text" id="search-dash-incidents" class="search-input" placeholder="Filtrer les incidents..." onkeyup="filtrerTableau('search-dash-incidents', 'table-dash-incidents')">
+        <input type="text" id="filtreDashIncidents" class="search-input" placeholder="Filtrer les incidents..." onkeyup="filtrerTableau('filtreDashIncidents', 'tableDashIncidents')">
     </div>
-    <table id="table-dash-incidents">
+    <table id="tableDashIncidents">
         <thead>
             <tr>
                 <th>N° Incident</th>
@@ -82,18 +184,19 @@
             </tr>
         </thead>
         <tbody>
-            {% for i in incidents %}
+            {% for inc in incidents_recents %}
             <tr>
-                <td>{{ i.num_incident }}</td>
-                <td>{{ i.lot_id }}</td>
-                <td>{{ i.code_type.libelle }}</td>
-                <td>{{ i.temps_arret }}</td>
+                <td>{{ inc.num_incident }}</td>
+                <td>{{ inc.num_lot }}</td>
+                <td>{{ inc.type_incident }}</td>
+                <td>{{ inc.temps_arret }}</td>
             </tr>
             {% empty %}
-            <tr data-no-filter="1"><td colspan="4">Aucun incident enregistré.</td></tr>
+            <tr data-no-filter="1">
+                <td colspan="4">Aucun incident enregistré.</td>
+            </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
-{% endif %}
 {% endblock %}

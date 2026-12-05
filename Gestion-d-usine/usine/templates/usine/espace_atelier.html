@@ -1,0 +1,46 @@
+{% extends 'usine/base_usine.html' %}
+
+{% block title %}Gestion des ateliers — Gestion Usine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Gestion des ateliers</h1>
+    <span class="kpi-pill">Ateliers : {{ ateliers|length }}</span>
+</div>
+
+<div class="card">
+    <div class="card-top">
+        <h2>Liste des ateliers</h2>
+        <input
+            type="text"
+            id="filtreAteliers"
+            class="search-input"
+            placeholder="Rechercher un atelier..."
+            onkeyup="filtrerTableau('filtreAteliers', 'tableAteliers')"
+        >
+    </div>
+
+    <table id="tableAteliers">
+        <thead>
+            <tr>
+                <th>Code / ID</th>
+                <th>Désignation</th>
+                <th>Statut</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for atelier in ateliers %}
+            <tr>
+                <td>{{ atelier.id }}</td>
+                <td>{{ atelier.nom }}</td>
+                <td>{{ atelier.statut|default:"Actif" }}</td>
+            </tr>
+            {% empty %}
+            <tr data-no-filter="1">
+                <td colspan="3">Aucun atelier enregistré pour le moment (module en attente d'intégration).</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

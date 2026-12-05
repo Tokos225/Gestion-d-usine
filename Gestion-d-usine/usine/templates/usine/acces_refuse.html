@@ -1,0 +1,36 @@
+{% extends "usine/base_usine.html" %}
+
+{% block title %}Accès refusé - Gestion Usine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Accès non autorisé</h1>
+</div>
+
+<div class="card" style="max-width: 620px; border-left: 4px solid var(--danger);">
+    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+        <span style="background: #fee2e2; color: var(--danger); font-weight: 700; padding: 4px 10px; border-radius: 999px; font-size: 12px; text-transform: uppercase;">
+            Erreur 403
+        </span>
+        <h2 style="margin: 0; color: var(--danger);">Accès refusé : votre rôle ne vous autorise pas à accéder à cet espace.</h2>
+    </div>
+
+    <p style="color: var(--text-muted); font-size: 14px; line-height: 1.5; margin: 10px 0 18px;">
+        Vous êtes connecté en tant que <strong>{{ request.user.username }}</strong>
+        {% if role %}avec le rôle <strong>{{ role }}</strong>{% endif %}.
+        Cet espace est réservé aux profils disposant des droits correspondants.
+    </p>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <button type="button" onclick="window.history.back();">← Retour à la page précédente</button>
+
+        {% if role == 'Stocks' %}
+        <a href="{% url 'espace_stocks' %}" class="btn-edit" style="padding: 8px 14px; font-size: 14px;">Aller à mon espace Stocks</a>
+        {% elif role == 'Maintenance' %}
+        <a href="{% url 'espace_maintenance' %}" class="btn-edit" style="padding: 8px 14px; font-size: 14px;">Aller à mon espace Maintenance</a>
+        {% elif role == 'Responsable' %}
+        <a href="{% url 'espace_responsable' %}" class="btn-edit" style="padding: 8px 14px; font-size: 14px;">Aller à mon espace Responsable</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

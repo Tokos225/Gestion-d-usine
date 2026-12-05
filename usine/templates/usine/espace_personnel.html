@@ -3,69 +3,89 @@
 {% block title %}Gestion du personnel — Gestion Usine{% endblock %}
 
 {% block content %}
-<style>
-    .crud-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
-    .crud-grid input, .crud-grid select { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
-    .btn-dark { background: #0f172a; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; font-size: 13px; }
-    .btn-edit { background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 12px; }
-    .btn-del { background: #dc2626; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px; }
-    .btn-cancel { background: #64748b; color: #fff; padding: 9px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 600; margin-left: 6px; }
-    .actions-cell { display: flex; gap: 6px; align-items: center; }
-    .alert-msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: 500; }
-    .alert-success { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-    .alert-error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-</style>
-
 <div class="page-header">
     <h1>Gestion du personnel</h1>
-    <span class="kpi-pill">Effectif : {{ personnel|length }} | Équipes : {{ equipes|length }}</span>
+    <span class="kpi-pill">Effectif : {{ personnel|length }}</span>
 </div>
 
-{% if messages %}
-    {% for message in messages %}
-        <div class="alert-msg {% if message.tags == 'error' %}alert-error{% else %}alert-success{% endif %}">{{ message }}</div>
-    {% endfor %}
-{% endif %}
-
 <div class="card">
-    <h2>{% if operateur_edit %}Modifier l'opérateur {{ operateur_edit.matricule }}{% else %}Ajouter un opérateur{% endif %}</h2>
-    <form method="post">
+    <div class="card-top">
+        <h2>
+            {% if personnel_a_modifier %}
+                Modifier l'agent #{{ personnel_a_modifier.id_personnel }}
+            {% else %}
+                Ajouter un membre du personnel
+            {% endif %}
+        </h2>
+    </div>
+
+    <form method="post" class="form-grid">
         {% csrf_token %}
-        <input type="hidden" name="action" value="{% if operateur_edit %}modifier_operateur{% else %}ajouter_operateur{% endif %}">
-        <div class="crud-grid">
-            <input type="number" name="matricule" placeholder="Matricule (ex: 102)" value="{{ operateur_edit.matricule|default:'' }}" {% if operateur_edit %}readonly{% endif %} required>
-            <input type="text" name="nom" placeholder="Nom" maxlength="30" value="{{ operateur_edit.nom|default:'' }}" required>
-            <input type="text" name="prenom" placeholder="Prénom" maxlength="30" value="{{ operateur_edit.prenom|default:'' }}">
-            <input type="date" name="date_entree" value="{{ operateur_edit.date_entree|date:'Y-m-d'|default:'' }}" required>
-            <input type="text" name="identifiant" placeholder="Identifiant" maxlength="50" value="{{ operateur_edit.identifiant|default:'' }}" required>
-            <input type="password" name="mot_de_passe" placeholder="{% if operateur_edit %}Nouveau mot de passe (laisser vide = inchangé){% else %}Mot de passe{% endif %}" {% if not operateur_edit %}required{% endif %}>
-            <input type="text" name="role" placeholder="Rôle (ex: Opérateur, Chef d'équipe)" maxlength="50" value="{{ operateur_edit.role|default:'' }}" required>
-            <select name="equipe" required>
-                <option value="">-- Équipe --</option>
-                {% for eq in equipes %}
-                    <option value="{{ eq.num_equipe }}" {% if operateur_edit and operateur_edit.equipe_id == eq.num_equipe %}selected{% endif %}>{{ eq.num_equipe }} - {{ eq.libelle }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <button type="submit" class="btn-dark">{% if operateur_edit %}Enregistrer les modifications{% else %}+ Ajouter l'opérateur{% endif %}</button>
-        {% if operateur_edit %}<a href="{% url 'espace_personnel' %}" class="btn-cancel">Annuler</a>{% endif %}
+        {% if personnel_a_modifier %}
+            <input type="hidden" name="action" value="modifier_personnel">
+            <input type="hidden" name="id_personnel" value="{{ personnel_a_modifier.id_personnel }}">
+        {% else %}
+            <input type="hidden" name="action" value="ajouter_personnel">
+        {% endif %}
+
+        <input
+            type="text"
+            name="matricule"
+            placeholder="Matricule (ex: EMP-01)"
+            value="{{ personnel_a_modifier.matricule|default:'' }}"
+            required
+        >
+        <input
+            type="text"
+            name="nom_complet"
+            placeholder="Nom & Prénom"
+            value="{{ personnel_a_modifier.nom_complet|default:'' }}"
+            required
+        >
+        <input
+            type="text"
+            name="poste"
+            placeholder="Poste / Fonction"
+            value="{{ personnel_a_modifier.poste|default:'' }}"
+            required
+        >
+        <select name="code_atelier">
+            <option value="">-- Atelier (optionnel) --</option>
+            {% for at in ateliers %}
+                <option value="{{ at.code_atelier }}" {% if personnel_a_modifier.code_atelier == at.code_atelier %}selected{% endif %}>
+                    {{ at.code_atelier }} - {{ at.nom_atelier }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <button type="submit">
+            {% if personnel_a_modifier %}Enregistrer{% else %}Ajouter{% endif %}
+        </button>
+        {% if personnel_a_modifier %}
+            <a class="btn-cancel" href="{% url 'espace_personnel' %}">Annuler</a>
+        {% endif %}
     </form>
 </div>
 
 <div class="card">
     <div class="card-top">
         <h2>Liste du personnel</h2>
-        <input type="text" id="filtrePersonnel" class="search-input" placeholder="Rechercher un membre du personnel..." onkeyup="filtrerTableau('filtrePersonnel', 'tablePersonnel')">
+        <input
+            type="text"
+            id="filtrePersonnel"
+            class="search-input"
+            placeholder="Rechercher un membre du personnel..."
+            onkeyup="filtrerTableau('filtrePersonnel', 'tablePersonnel')"
+        >
     </div>
+
     <table id="tablePersonnel">
         <thead>
             <tr>
                 <th>Matricule</th>
                 <th>Nom & Prénom</th>
-                <th>Identifiant</th>
-                <th>Rôle</th>
-                <th>Équipe</th>
-                <th>Date d'entrée</th>
+                <th>Poste</th>
+                <th>Atelier</th>
                 <th>Actions</th>
             </tr>
         </thead>
@@ -73,76 +93,23 @@
             {% for agent in personnel %}
             <tr>
                 <td>{{ agent.matricule }}</td>
-                <td>{{ agent.nom }} {{ agent.prenom }}</td>
-                <td>{{ agent.identifiant }}</td>
-                <td>{{ agent.role }}</td>
-                <td>{{ agent.equipe.libelle }}</td>
-                <td>{{ agent.date_entree|date:"d/m/Y" }}</td>
+                <td>{{ agent.nom_complet }}</td>
+                <td>{{ agent.poste|default:"-" }}</td>
+                <td>{{ agent.nom_atelier|default:"-" }}</td>
                 <td class="actions-cell">
-                    <a href="?edit_operateur={{ agent.matricule }}" class="btn-edit">Modifier</a>
-                    <form method="post" onsubmit="return confirm('Supprimer cet opérateur ?');">
+                    <a class="btn-edit" href="{% url 'espace_personnel' %}?edit_personnel={{ agent.id_personnel }}">Modifier</a>
+                    <form method="post" class="inline-form" onsubmit="return confirm('Supprimer cet agent ?');">
                         {% csrf_token %}
-                        <input type="hidden" name="action" value="supprimer_operateur">
-                        <input type="hidden" name="pk" value="{{ agent.matricule }}">
-                        <button type="submit" class="btn-del">Supprimer</button>
+                        <input type="hidden" name="action" value="supprimer_personnel">
+                        <input type="hidden" name="id_personnel" value="{{ agent.id_personnel }}">
+                        <button type="submit" class="btn-suppr">Supprimer</button>
                     </form>
                 </td>
             </tr>
             {% empty %}
-            <tr data-no-filter="1"><td colspan="7">Aucun membre du personnel enregistré.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-
-<div class="card">
-    <h2>{% if equipe_edit %}Modifier l'équipe n° {{ equipe_edit.num_equipe }}{% else %}Ajouter une équipe{% endif %}</h2>
-    <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="{% if equipe_edit %}modifier_equipe{% else %}ajouter_equipe{% endif %}">
-        <div class="crud-grid">
-            <input type="number" name="num_equipe" placeholder="N° Équipe (ex: 2)" value="{{ equipe_edit.num_equipe|default:'' }}" {% if equipe_edit %}readonly{% endif %} required>
-            <input type="text" name="libelle" placeholder="Libellé équipe (ex: Equipe B)" maxlength="30" value="{{ equipe_edit.libelle|default:'' }}" required>
-            <select name="responsable">
-                <option value="">-- Responsable (optionnel) --</option>
-                {% for op in personnel %}
-                    <option value="{{ op.matricule }}" {% if equipe_edit and equipe_edit.responsable_id == op.matricule %}selected{% endif %}>{{ op.matricule }} - {{ op.nom }} {{ op.prenom }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <button type="submit" class="btn-dark">{% if equipe_edit %}Enregistrer l'équipe{% else %}+ Ajouter l'équipe{% endif %}</button>
-        {% if equipe_edit %}<a href="{% url 'espace_personnel' %}" class="btn-cancel">Annuler</a>{% endif %}
-    </form>
-
-    <table style="margin-top: 16px;">
-        <thead>
-            <tr>
-                <th>N° Équipe</th>
-                <th>Libellé</th>
-                <th>Responsable</th>
-                <th>Membres</th>
-                <th>Actions</th>
+            <tr data-no-filter="1">
+                <td colspan="5">Aucun membre du personnel enregistré pour le moment.</td>
             </tr>
-        </thead>
-        <tbody>
-            {% for eq in equipes %}
-            <tr>
-                <td>{{ eq.num_equipe }}</td>
-                <td>{{ eq.libelle }}</td>
-                <td>{% if eq.responsable %}{{ eq.responsable.nom }} {{ eq.responsable.prenom }}{% else %}-{% endif %}</td>
-                <td>{{ eq.membres.count }}</td>
-                <td class="actions-cell">
-                    <a href="?edit_equipe={{ eq.num_equipe }}" class="btn-edit">Modifier</a>
-                    <form method="post" onsubmit="return confirm('Supprimer cette équipe ?');">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="supprimer_equipe">
-                        <input type="hidden" name="pk" value="{{ eq.num_equipe }}">
-                        <button type="submit" class="btn-del">Supprimer</button>
-                    </form>
-                </td>
-            </tr>
-            {% empty %}
-            <tr><td colspan="5">Aucune équipe enregistrée.</td></tr>
             {% endfor %}
         </tbody>
     </table>

@@ -15,7 +15,7 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="modifier_maintenance">
         <input type="hidden" name="id_maintenance" value="{{ maint_a_modifier.id_maintenance }}">
-        <input type="number" name="id_machine" value="{{ maint_a_modifier.machine_id }}" min="1" required>
+        <input type="number" name="id_machine" value="{{ maint_a_modifier.id_machine }}" min="1" required>
         <input type="datetime-local" name="date_heure_debut" value="{{ maint_a_modifier.date_heure_debut|date:'Y-m-d\TH:i' }}">
         <input type="number" name="duree_minutes" value="{{ duree_minutes_edit }}" min="1" required>
         <button type="submit">Enregistrer la modification</button>
@@ -74,7 +74,7 @@
             {% with date_str=m.date_heure_debut|date:"Y-m-d H:i" %}
             <tr data-planifie="{% if date_str >= maintenant %}1{% else %}0{% endif %}">
                 <td><strong>#{{ m.id_maintenance }}</strong></td>
-                <td>{{ m.machine_id }}</td>
+                <td>{{ m.id_machine }}</td>
                 <td>{{ m.date_heure_debut }}</td>
                 <td>{{ m.duree }}</td>
                 <td>
@@ -170,7 +170,7 @@
             {% for m in maintenances %}
             <tr>
                 <td>{{ m.id_maintenance }}</td>
-                <td>{{ m.machine_id }}</td>
+                <td>{{ m.id_machine }}</td>
                 <td>{{ m.date_heure_debut }}</td>
                 <td>{{ m.duree }}</td>
                 <td class="actions-cell">
