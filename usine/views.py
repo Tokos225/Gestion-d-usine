@@ -1,26 +1,34 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from functools import wraps
 import uuid
 
+from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
-from django.db import connection
-from django.db.models import F, Sum
+from django.db import IntegrityError, connection
+from django.db.models import F, ProtectedError, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from functools import wraps
 
 from .models import (
     AchatPiece,
+    Atelier,
     ConsommerPiece,
+    Equipe,
     Fournisseur,
     Incident,
+    LigneFabrication,
+    LotProduction,
+    Machine,
     Maintenance,
+    Operateur,
     Piece,
+    Produit,
     TypeIncident,
 )
-
 
 def _groupe_principal(user):
     if user.is_superuser:
@@ -67,6 +75,14 @@ def _minutes_depuis_duree(duree):
     if not duree:
         return 0
     return int(duree.total_seconds() // 60)
+
+
+def _obtenir(modele, cle, nom):
+    """Retourne l'objet de clé `cle`, ou lève une erreur lisible s'il n'existe pas."""
+    objet = modele.objects.filter(pk=cle).first()
+    if objet is None:
+        raise ValueError(f"{nom} n°{cle} introuvable (à créer d'abord dans l'administration).")
+    return objet
 
 
 def connexion(request):
@@ -387,20 +403,9 @@ def espace_stocks(request):
 # 2. GESTION DE LA MAINTENANCE
 # ==========================================
 def _assurer_machine_existe(id_machine):
-    machine_id = int(id_machine)
-    code_mach = f"MACH-{machine_id}"
-    designation_mach = f"Machine {machine_id}"
-    num_ligne_defaut = 'L01'
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO machine (id_machine, code_machine, designation, num_ligne)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (id_machine) DO NOTHING
-            """,
-            [machine_id, code_mach, designation_mach, num_ligne_defaut],
-        )
-    return machine_id
+    # Les machines appartiennent à une ligne de fabrication (partie Ateliers) :
+    # on vérifie qu'elle existe au lieu de l'inventer.
+    return _obtenir(Machine, int(id_machine), "Machine").pk
 
 
 @_roles_autorises('Admin', 'Maintenance')
@@ -425,7 +430,7 @@ def espace_maintenance(request):
                 maint = Maintenance.objects.create(
                     date_heure_debut=dt,
                     duree=timedelta(minutes=minutes),
-                    id_machine=machine_id,
+                    machine_id=machine_id,
                 )
 
                 ref_piece = request.POST.get('ref_piece')
@@ -455,7 +460,7 @@ def espace_maintenance(request):
 
             elif action == 'modifier_maintenance':
                 maint = get_object_or_404(Maintenance, id_maintenance=request.POST['id_maintenance'])
-                maint.id_machine = _assurer_machine_existe(request.POST['id_machine'])
+                maint.machine_id = _assurer_machine_existe(request.POST['id_machine'])
                 maint.duree = timedelta(minutes=int(request.POST['duree_minutes']))
                 if request.POST.get('date_heure_debut'):
                     dt = datetime.fromisoformat(request.POST['date_heure_debut'])
@@ -504,11 +509,16 @@ def espace_maintenance(request):
         total=Coalesce(Sum('qte_stock'), 0)
     )['total']
 
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT id_machine, code_machine, designation FROM machine ORDER BY id_machine")
-        colonnes = [col[0] for col in cursor.description]
-        machines_liste = [dict(zip(colonnes, row)) for row in cursor.fetchall()]
+    machines_liste = [
+        {
+            'id_machine': m.num_machine,
+            'code_machine': f"MACH-{m.num_machine}",
+            'designation': m.designation,
+        }
+        for m in Machine.objects.order_by('num_machine')
+    ]
 
+    with connection.cursor() as cursor:
         cursor.execute(
             """
             SELECT cp.id_maintenance, cp.ref_piece, p.libelle, cp.quantite_consommee, p.qte_stock
@@ -556,30 +566,9 @@ def _obtenir_ou_creer_type_incident(libelle_saisi):
     return TypeIncident.objects.create(code_type=code, libelle=libelle_propre)
 
 
-def _assurer_lot_existe(id_lot, num_ligne='L01', ref_prod='STANDARD', designation_prod='Produit standard', prix_prod=0):
-    lot_id = int(id_lot)
-    ligne_propre = (num_ligne or 'L01').strip().upper()
-    prod_propre = (ref_prod or 'STANDARD').strip().upper()
-    des_propre = (designation_prod or f"Produit {prod_propre}").strip()
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO produit (ref_produit, designation, prix_vente_unitaire)
-            VALUES (%s, %s, %s)
-            ON CONFLICT (ref_produit) DO NOTHING
-            """,
-            [prod_propre, des_propre, prix_prod],
-        )
-        cursor.execute(
-            """
-            INSERT INTO lot_production (id_lot, num_ligne, ref_produit)
-            VALUES (%s, %s, %s)
-            ON CONFLICT (id_lot)
-            DO UPDATE SET num_ligne = EXCLUDED.num_ligne, ref_produit = EXCLUDED.ref_produit
-            """,
-            [lot_id, ligne_propre, prod_propre],
-        )
-    return lot_id
+def _assurer_lot_existe(id_lot):
+    # Les lots appartiennent à la partie Production : on vérifie qu'il existe.
+    return _obtenir(LotProduction, int(id_lot), "Lot de production").pk
 
 
 @_roles_autorises('Admin', 'Responsable', 'Employé')
@@ -599,13 +588,20 @@ def espace_responsable(request):
             if action == 'lot_production':
                 if not peut_gerer_responsable:
                     raise PermissionError("Seul le Responsable Atelier ou l'Admin peut maintenir les lots de production.")
-                lot_id = _assurer_lot_existe(
-                    request.POST['id_lot'],
-                    num_ligne=request.POST.get('num_ligne', 'L01'),
-                    ref_prod=request.POST.get('ref_produit', 'STANDARD'),
-                    designation_prod=request.POST.get('designation_produit', 'Produit standard'),
-                )
-                request.session['succes_resp'] = f"Lot de production #{lot_id} enregistré / mis à jour."
+                valeurs = {
+                    'ligne': _obtenir(LigneFabrication, int(request.POST['num_ligne']), "Ligne de fabrication"),
+                    'produit': _obtenir(Produit, int(request.POST['ref_produit']), "Produit"),
+                    'quantite': int(request.POST['quantite']),
+                    'date_production': request.POST.get('date_production') or timezone.now().date(),
+                }
+                if valeurs['quantite'] <= 0:
+                    raise ValueError("La quantité produite doit être supérieure à 0.")
+                id_saisi = request.POST.get('id_lot', '').strip()
+                if id_saisi:
+                    lot, _ = LotProduction.objects.update_or_create(id_lot=int(id_saisi), defaults=valeurs)
+                else:
+                    lot = LotProduction.objects.create(**valeurs)
+                request.session['succes_resp'] = f"Lot de production #{lot.id_lot} enregistré / mis à jour."
 
             elif action == 'incident':
                 num_saisi = request.POST.get('num_incident', '').strip()
@@ -618,7 +614,7 @@ def espace_responsable(request):
                 Incident.objects.create(
                     num_incident=num_saisi,
                     temps_arret=timedelta(minutes=max(0, minutes)),
-                    id_lot=lot_id,
+                    lot_id=lot_id,
                     code_type=type_inc,
                 )
                 request.session['succes_resp'] = f"Incident {num_saisi} enregistré (Lot {lot_id})."
@@ -627,7 +623,7 @@ def espace_responsable(request):
                 if not peut_gerer_responsable:
                     raise PermissionError("Seul le Responsable Atelier ou l'Admin peut modifier un incident.")
                 inc = get_object_or_404(Incident, num_incident=request.POST['num_incident'])
-                inc.id_lot = _assurer_lot_existe(request.POST['id_lot'])
+                inc.lot_id = _assurer_lot_existe(request.POST['id_lot'])
                 inc.code_type = _obtenir_ou_creer_type_incident(request.POST.get('raison_incident'))
                 inc.temps_arret = timedelta(minutes=int(request.POST['temps_arret_minutes']))
                 inc.save()
@@ -652,18 +648,10 @@ def espace_responsable(request):
         if incident_a_modifier:
             arret_minutes_edit = _minutes_depuis_duree(incident_a_modifier.temps_arret)
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT id_lot, num_ligne, ref_produit
-            FROM lot_production
-            ORDER BY id_lot DESC
-            """
-        )
-        lots_liste = [
-            {'id_lot': row[0], 'num_ligne': row[1], 'ref_produit': row[2]}
-            for row in cursor.fetchall()
-        ]
+    lots_liste = [
+        {'id_lot': lot.id_lot, 'num_ligne': lot.ligne_id, 'ref_produit': lot.produit_id}
+        for lot in LotProduction.objects.order_by('-id_lot')
+    ]
 
     return render(request, 'usine/espace_responsable.html', {
         'role': role,
@@ -680,31 +668,353 @@ def espace_responsable(request):
 # ==========================================
 # 4A. GESTION DES ATELIERS
 # ==========================================
+
 @_roles_autorises('Admin', 'Responsable atelier', 'Atelier')
 def espace_ateliers(request):
+    role = _groupe_principal(request.user)
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+
+        # --- ATELIERS ---
+        if action in ('ajouter_atelier', 'modifier_atelier'):
+            try:
+                num_atelier = int(request.POST.get('num_atelier'))
+                libelle = request.POST.get('libelle', '').strip()
+                responsable = get_object_or_404(Operateur, pk=request.POST.get('responsable'))
+                if not libelle:
+                    messages.error(request, "Le libellé de l'atelier est obligatoire.")
+                elif action == 'ajouter_atelier':
+                    if Atelier.objects.filter(pk=num_atelier).exists():
+                        messages.error(request, f"L'atelier n° {num_atelier} existe déjà.")
+                    else:
+                        Atelier.objects.create(
+                            num_atelier=num_atelier,
+                            libelle=libelle,
+                            responsable=responsable,
+                        )
+                        messages.success(request, f"Atelier « {libelle} » ajouté.")
+                else:
+                    atelier = get_object_or_404(Atelier, pk=num_atelier)
+                    atelier.libelle = libelle
+                    atelier.responsable = responsable
+                    atelier.save()
+                    messages.success(request, f"Atelier n° {num_atelier} modifié.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour l'atelier.")
+            return redirect('espace_ateliers')
+
+        if action == 'supprimer_atelier':
+            atelier = get_object_or_404(Atelier, pk=request.POST.get('pk'))
+            try:
+                atelier.delete()
+                messages.success(request, "Atelier supprimé.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : cet atelier contient encore des lignes de fabrication.")
+            return redirect('espace_ateliers')
+
+        # --- LIGNES DE FABRICATION ---
+        if action in ('ajouter_ligne', 'modifier_ligne'):
+            try:
+                nb_op = int(request.POST.get('nb_operateurs_necessaires'))
+                atelier = get_object_or_404(Atelier, pk=request.POST.get('atelier'))
+                if nb_op < 1:
+                    messages.error(request, "Le nombre d'opérateurs doit être supérieur ou égal à 1.")
+                elif action == 'ajouter_ligne':
+                    LigneFabrication.objects.create(
+                        nb_operateurs_necessaires=nb_op,
+                        atelier=atelier,
+                    )
+                    messages.success(request, "Ligne de fabrication ajoutée.")
+                else:
+                    ligne = get_object_or_404(LigneFabrication, pk=request.POST.get('num_ligne'))
+                    ligne.nb_operateurs_necessaires = nb_op
+                    ligne.atelier = atelier
+                    ligne.save()
+                    messages.success(request, f"Ligne n° {ligne.num_ligne} modifiée.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour la ligne de fabrication.")
+            return redirect('espace_ateliers')
+
+        if action == 'supprimer_ligne':
+            ligne = get_object_or_404(LigneFabrication, pk=request.POST.get('pk'))
+            try:
+                ligne.delete()
+                messages.success(request, "Ligne de fabrication supprimée.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : cette ligne est liée à des machines ou des lots.")
+            return redirect('espace_ateliers')
+
+        # --- MACHINES ---
+        if action in ('ajouter_machine', 'modifier_machine'):
+            try:
+                num_machine = int(request.POST.get('num_machine'))
+                designation = request.POST.get('designation', '').strip()
+                ligne = get_object_or_404(LigneFabrication, pk=request.POST.get('ligne'))
+                if not designation:
+                    messages.error(request, "La désignation de la machine est obligatoire.")
+                elif action == 'ajouter_machine':
+                    if Machine.objects.filter(pk=num_machine).exists():
+                        messages.error(request, f"La machine n° {num_machine} existe déjà.")
+                    else:
+                        Machine.objects.create(
+                            num_machine=num_machine,
+                            designation=designation,
+                            ligne=ligne,
+                        )
+                        messages.success(request, f"Machine « {designation} » ajoutée.")
+                else:
+                    machine = get_object_or_404(Machine, pk=num_machine)
+                    machine.designation = designation
+                    machine.ligne = ligne
+                    machine.save()
+                    messages.success(request, f"Machine n° {num_machine} modifiée.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour la machine.")
+            return redirect('espace_ateliers')
+
+        if action == 'supprimer_machine':
+            machine = get_object_or_404(Machine, pk=request.POST.get('pk'))
+            try:
+                machine.delete()
+                messages.success(request, "Machine supprimée.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : des interventions de maintenance sont liées à cette machine.")
+            return redirect('espace_ateliers')
+
+    atelier_edit = Atelier.objects.filter(pk=request.GET.get('edit_atelier')).first() if request.GET.get('edit_atelier') else None
+    ligne_edit = LigneFabrication.objects.filter(pk=request.GET.get('edit_ligne')).first() if request.GET.get('edit_ligne') else None
+    machine_edit = Machine.objects.filter(pk=request.GET.get('edit_machine')).first() if request.GET.get('edit_machine') else None
+
     return render(request, 'usine/espace_atelier.html', {
-        'role': _groupe_principal(request.user),
-        'ateliers': [],
+        'role': role,
+        'ateliers': Atelier.objects.select_related('responsable').prefetch_related('lignes').all(),
+        'lignes': LigneFabrication.objects.select_related('atelier').prefetch_related('machines').all(),
+        'machines': Machine.objects.select_related('ligne', 'ligne__atelier').all(),
+        'operateurs': Operateur.objects.all(),
+        'atelier_edit': atelier_edit,
+        'ligne_edit': ligne_edit,
+        'machine_edit': machine_edit,
     })
 
 
-# ==========================================
-# 4B. GESTION DU PERSONNEL
-# ==========================================
 @_roles_autorises('Admin', 'Responsable atelier', 'Personnel')
 def espace_personnel(request):
+    role_utilisateur = _groupe_principal(request.user)
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+
+        # --- ÉQUIPES ---
+        if action in ('ajouter_equipe', 'modifier_equipe'):
+            try:
+                num_equipe = int(request.POST.get('num_equipe'))
+                libelle = request.POST.get('libelle', '').strip()
+                resp_id = request.POST.get('responsable')
+                responsable = Operateur.objects.filter(pk=resp_id).first() if resp_id else None
+                if not libelle:
+                    messages.error(request, "Le libellé de l'équipe est obligatoire.")
+                elif action == 'ajouter_equipe':
+                    if Equipe.objects.filter(pk=num_equipe).exists():
+                        messages.error(request, f"L'équipe n° {num_equipe} existe déjà.")
+                    else:
+                        Equipe.objects.create(
+                            num_equipe=num_equipe,
+                            libelle=libelle,
+                            responsable=responsable,
+                        )
+                        messages.success(request, f"Équipe « {libelle} » ajoutée.")
+                else:
+                    equipe = get_object_or_404(Equipe, pk=num_equipe)
+                    equipe.libelle = libelle
+                    equipe.responsable = responsable
+                    equipe.save()
+                    messages.success(request, f"Équipe n° {num_equipe} modifiée.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour l'équipe.")
+            return redirect('espace_personnel')
+
+        if action == 'supprimer_equipe':
+            equipe = get_object_or_404(Equipe, pk=request.POST.get('pk'))
+            try:
+                equipe.delete()
+                messages.success(request, "Équipe supprimée.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : cette équipe contient encore des opérateurs.")
+            return redirect('espace_personnel')
+
+        # --- OPÉRATEURS ---
+        if action in ('ajouter_operateur', 'modifier_operateur'):
+            try:
+                matricule = int(request.POST.get('matricule'))
+                nom = request.POST.get('nom', '').strip()
+                prenom = request.POST.get('prenom', '').strip()
+                date_entree = date.fromisoformat(request.POST.get('date_entree'))
+                identifiant = request.POST.get('identifiant', '').strip()
+                mdp = request.POST.get('mot_de_passe', '').strip()
+                poste = request.POST.get('role', '').strip()
+                equipe = get_object_or_404(Equipe, pk=request.POST.get('equipe'))
+
+                if not (nom and identifiant and poste):
+                    messages.error(request, "Nom, identifiant et rôle sont obligatoires.")
+                elif action == 'ajouter_operateur':
+                    if not mdp:
+                        messages.error(request, "Le mot de passe est obligatoire pour un nouvel opérateur.")
+                    elif Operateur.objects.filter(pk=matricule).exists():
+                        messages.error(request, f"Le matricule {matricule} existe déjà.")
+                    else:
+                        op = Operateur(
+                            matricule=matricule,
+                            nom=nom,
+                            prenom=prenom,
+                            date_entree=date_entree,
+                            identifiant=identifiant,
+                            role=poste,
+                            equipe=equipe,
+                        )
+                        op.definir_mot_de_passe(mdp)
+                        op.save()
+                        messages.success(request, f"Opérateur {nom} {prenom} ajouté.")
+                else:
+                    op = get_object_or_404(Operateur, pk=matricule)
+                    op.nom = nom
+                    op.prenom = prenom
+                    op.date_entree = date_entree
+                    op.identifiant = identifiant
+                    op.role = poste
+                    op.equipe = equipe
+                    if mdp:
+                        op.definir_mot_de_passe(mdp)
+                    op.save()
+                    messages.success(request, f"Opérateur {matricule} modifié.")
+            except IntegrityError:
+                messages.error(request, "Cet identifiant est déjà utilisé par un autre opérateur.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour l'opérateur.")
+            return redirect('espace_personnel')
+
+        if action == 'supprimer_operateur':
+            op = get_object_or_404(Operateur, pk=request.POST.get('pk'))
+            try:
+                op.delete()
+                messages.success(request, "Opérateur supprimé.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : cet opérateur est responsable d'une équipe ou d'un atelier.")
+            return redirect('espace_personnel')
+
+    equipe_edit = Equipe.objects.filter(pk=request.GET.get('edit_equipe')).first() if request.GET.get('edit_equipe') else None
+    operateur_edit = Operateur.objects.filter(pk=request.GET.get('edit_operateur')).first() if request.GET.get('edit_operateur') else None
+
     return render(request, 'usine/espace_personnel.html', {
-        'role': _groupe_principal(request.user),
-        'personnel': [],
+        'role': role_utilisateur,
+        'equipes': Equipe.objects.select_related('responsable').prefetch_related('membres').all(),
+        'personnel': Operateur.objects.select_related('equipe').all(),
+        'equipe_edit': equipe_edit,
+        'operateur_edit': operateur_edit,
     })
 
 
-# ==========================================
-# 4C. GESTION DE LA PRODUCTION
-# ==========================================
 @_roles_autorises('Admin', 'Responsable atelier', 'Production')
 def espace_production(request):
+    role = _groupe_principal(request.user)
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+
+        # --- LOTS DE PRODUCTION ---
+        if action in ('ajouter_lot', 'modifier_lot'):
+            try:
+                date_prod = date.fromisoformat(request.POST.get('date_production'))
+                quantite = int(request.POST.get('quantite'))
+                produit = get_object_or_404(Produit, pk=request.POST.get('produit'))
+                ligne = get_object_or_404(LigneFabrication, pk=request.POST.get('ligne'))
+                operateurs_ids = request.POST.getlist('operateurs')
+
+                if quantite < 1:
+                    messages.error(request, "La quantité produite doit être supérieure ou égale à 1.")
+                elif action == 'ajouter_lot':
+                    lot = LotProduction.objects.create(
+                        date_production=date_prod,
+                        quantite=quantite,
+                        produit=produit,
+                        ligne=ligne,
+                    )
+                    if operateurs_ids:
+                        lot.operateurs.set(operateurs_ids)
+                    messages.success(request, f"Lot n° {lot.id_lot} enregistré.")
+                else:
+                    lot = get_object_or_404(LotProduction, pk=request.POST.get('id_lot'))
+                    lot.date_production = date_prod
+                    lot.quantite = quantite
+                    lot.produit = produit
+                    lot.ligne = ligne
+                    lot.save()
+                    lot.operateurs.set(operateurs_ids)
+                    messages.success(request, f"Lot n° {lot.id_lot} modifié.")
+            except (ValueError, TypeError):
+                messages.error(request, "Données invalides pour le lot de production.")
+            return redirect('espace_production')
+
+        if action == 'supprimer_lot':
+            lot = get_object_or_404(LotProduction, pk=request.POST.get('pk'))
+            try:
+                lot.delete()
+                messages.success(request, "Lot de production supprimé.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : des incidents sont rattachés à ce lot.")
+            return redirect('espace_production')
+
+        # --- PRODUITS ---
+        if action in ('ajouter_produit', 'modifier_produit'):
+            try:
+                reference = int(request.POST.get('reference'))
+                designation = request.POST.get('designation', '').strip()
+                prix = Decimal(request.POST.get('prix_vente_unitaire'))
+                stock = int(request.POST.get('quantite_stock', 0))
+
+                if not designation or prix < 0 or stock < 0:
+                    messages.error(request, "Vérifiez la désignation, le prix et le stock du produit.")
+                elif action == 'ajouter_produit':
+                    if Produit.objects.filter(pk=reference).exists():
+                        messages.error(request, f"La référence produit {reference} existe déjà.")
+                    else:
+                        Produit.objects.create(
+                            reference=reference,
+                            designation=designation,
+                            prix_vente_unitaire=prix,
+                            quantite_stock=stock,
+                        )
+                        messages.success(request, f"Produit « {designation} » ajouté.")
+                else:
+                    produit = get_object_or_404(Produit, pk=reference)
+                    produit.designation = designation
+                    produit.prix_vente_unitaire = prix
+                    produit.quantite_stock = stock
+                    produit.save()
+                    messages.success(request, f"Produit {reference} modifié.")
+            except (ValueError, TypeError, InvalidOperation):
+                messages.error(request, "Données invalides pour le produit.")
+            return redirect('espace_production')
+
+        if action == 'supprimer_produit':
+            produit = get_object_or_404(Produit, pk=request.POST.get('pk'))
+            try:
+                produit.delete()
+                messages.success(request, "Produit supprimé.")
+            except ProtectedError:
+                messages.error(request, "Suppression impossible : ce produit est utilisé dans des lots de production.")
+            return redirect('espace_production')
+
+    lot_edit = LotProduction.objects.filter(pk=request.GET.get('edit_lot')).first() if request.GET.get('edit_lot') else None
+    produit_edit = Produit.objects.filter(pk=request.GET.get('edit_produit')).first() if request.GET.get('edit_produit') else None
+
     return render(request, 'usine/espace_production.html', {
-        'role': _groupe_principal(request.user),
-        'productions': [],
+        'role': role,
+        'productions': LotProduction.objects.select_related('produit', 'ligne', 'ligne__atelier').prefetch_related('operateurs').all(),
+        'produits': Produit.objects.all(),
+        'lignes': LigneFabrication.objects.select_related('atelier').all(),
+        'operateurs': Operateur.objects.all(),
+        'lot_edit': lot_edit,
+        'produit_edit': produit_edit,
+        'lot_edit_operateurs': list(lot_edit.operateurs.values_list('matricule', flat=True)) if lot_edit else [],
     })
