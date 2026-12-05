@@ -14,7 +14,7 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="modifier_incident">
         <input type="hidden" name="num_incident" value="{{ incident_a_modifier.num_incident }}">
-        <label>Lot : <input type="number" name="id_lot" list="liste_lots" value="{{ incident_a_modifier.id_lot }}" min="1" required></label>
+        <label>Lot : <input type="number" name="id_lot" list="liste_lots" value="{{ incident_a_modifier.lot_id }}" min="1" required></label>
         <label>Description / Type :
             <input type="text" name="raison_incident" list="liste_raisons" value="{{ incident_a_modifier.code_type.libelle }}" required>
         </label>
@@ -68,10 +68,11 @@
     <form method="post" class="form-grid">
         {% csrf_token %}
         <input type="hidden" name="action" value="lot_production">
-        <input type="number" name="id_lot" placeholder="ID Lot (ex: 10)" min="1" required>
-        <input type="text" name="num_ligne" placeholder="Ligne (ex: L01)" value="L01" required>
-        <input type="text" name="ref_produit" placeholder="Réf produit (ex: STANDARD)" value="STANDARD" required>
-        <input type="text" name="designation_produit" placeholder="Désignation produit (optionnel)">
+        <input type="number" name="id_lot" placeholder="ID Lot (vide = nouveau lot)" min="1">
+        <input type="number" name="num_ligne" placeholder="N° de ligne (ex: 1)" min="1" required>
+        <input type="number" name="ref_produit" placeholder="Référence produit (ex: 100)" min="1" required>
+        <input type="number" name="quantite" placeholder="Quantité produite" min="1" required>
+        <input type="date" name="date_production" title="Date de production (aujourd'hui par défaut)">
         <button type="submit">Enregistrer / Maintenir le lot</button>
     </form>
 </div>
@@ -96,7 +97,7 @@
             {% for i in incidents %}
             <tr>
                 <td>{{ i.num_incident }}</td>
-                <td>{{ i.id_lot }}</td>
+                <td>{{ i.lot_id }}</td>
                 <td>{{ i.code_type.libelle }}</td>
                 <td>{{ i.temps_arret }}</td>
                 {% if role == 'Responsable' %}
